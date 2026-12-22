@@ -1,0 +1,53 @@
+[project]
+name = "kv-compression-bench"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "YukiTheKilla", email = "117036448+YukiTheKilla@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "absl-py==2.5.1",
+    "annotated-types==0.8.0",
+    "anyio==4.16.0",
+    "ast-serialize==0.13.1",
+    "click==8.5.1",
+    "cloudpickle==3.1.3",
+    "defusedxml==0.7.1",
+    "emoji==2.16.0",
+    "h11==0.16.0",
+    "httpcore2==2.18.1",
+    "httpx2==2.18.1",
+    "idna==3.22",
+    "immutabledict==4.3.1",
+    "jiter==0.21.0",
+    "joblib==1.6.0",
+    "langdetect==1.0.9",
+    "librt==0.17.0",
+    "mypy==2.5.0",
+    "mypy-extensions==1.2.0",
+    "nltk==3.10.4",
+    "openai==3.74.1",
+    "pathspec==1.1.1",
+    "pip==26.3.1",
+    "pydantic==2.14.4",
+    "pydantic-core==2.50.5",
+    "regex==2026.12.19",
+    "ruff==0.17.8",
+    "six==1.17.0",
+    "sniffio==1.3.1",
+    "syllapy==0.8.0",
+    "tqdm==4.70.2",
+    "truststore==0.10.5",
+    "typing-extensions==4.16.0",
+    "typing-inspection==0.4.5",
+    "uv==0.14.0",
+]
+
+[project.scripts]
+kv-compression-bench = "kv_compression_bench:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
