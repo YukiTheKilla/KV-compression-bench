@@ -16,7 +16,7 @@ from openai import OpenAI, omit
 
 
 def opeanai_model_generate_single_answer(
-    model_name: str = "/model",
+    model_name: str = "Qwen/Qwen3.5-0.8B",
     base_url: str = "http://127.0.0.1:8000/v1",
     prompt: str = "London is the capital of ",
     max_new_tokens: int = 4096,
