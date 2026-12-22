@@ -90,7 +90,7 @@ def run_hle(
     generate_fn: Callable[..., str],
     judge_fn: Callable[..., str] | None = None,
     responses_path: str | Path = "src/bench/log/hle.jsonl",
-    batch: int = 1,
+    batch: int | None = None,
     limit: int | None = 50,
 ) -> tuple[float, float]:
     """Возвращает (accuracy в %, время в секундах).
@@ -101,6 +101,8 @@ def run_hle(
     judge_fn = judge_fn or generate_fn
 
     rows = _load_rows()[:limit]
+    if batch is None:
+        batch = len(rows) if limit is None else limit
 
     start = time.perf_counter()
 

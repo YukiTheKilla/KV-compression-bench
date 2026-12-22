@@ -17,8 +17,7 @@ import bench
 # strata context is for each worker only => 5120 = 5k
 
 # NOTE: Тут важно поменять модель и число worker-ов для правильного названия логов
-model_name = "Qwen/Qwen3.5-2B"
-workers_num = 4
+model_name = "Qwen/Qwen3.5-0.8B"
 
 log_name = model_name.rsplit("/", 1)[-1]
 generate = partial(
@@ -34,23 +33,16 @@ generate = partial(
 
 if __name__ == "__main__":
     runs = (
-        (
-            bench.run_ifbench,
-            f"log/benchmark/ifbench/{workers_num}-workers_{log_name}.jsonl",
-        ),
-        (
-            bench.run_gpqa_diamond,
-            f"log/benchmark/gpqa_diamond/{workers_num}-workers_{log_name}.jsonl",
-        ),
-        (   
-            bench.run_aime, 
-            f"log/benchmark/aime/{workers_num}-workers_{log_name}.jsonl"
-        ),
+        (bench.run_ifbench, f"log/benchmark/ifbench/{log_name}.jsonl",),
+        (bench.run_gpqa_diamond, f"log/benchmark/gpqa_diamond/{log_name}.jsonl"),
+        (bench.run_aime, f"log/benchmark/aime/{log_name}.jsonl"),
+        #(bench.run_hle, f"log/benchmark/hle/{log_name}.jsonl"),
     )
     for run, path in runs:
         score, elapsed = run(
-            generate, responses_path=path, batch=4, limit=50
-        )  # for data-parallel 16 (other 4)
+            generate, responses_path=path, limit=50
+        )
+        
         bench.append_time_spend(path, elapsed)
         print(f"[INFO] | {log_name} | {score:.1f} | {elapsed:.0f} sec")
 

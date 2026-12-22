@@ -69,7 +69,7 @@ def run_gpqa_diamond(
     generate_fn: Callable[..., str],
     data: str | Path | None = None,
     responses_path: str | Path = "src/bench/log/gpqa_diamond.jsonl",
-    batch: int = 1,
+    batch: int | None = None,
     seed: int = 0,
     limit: int | None = 50,
 ) -> tuple[float, float]:
@@ -78,6 +78,9 @@ def run_gpqa_diamond(
 
     rng = random.Random(seed)
     tasks = [_build_prompt(row, rng) for row in _load_rows(data)][:limit]
+
+    if batch is None:
+        batch = len(tasks) if limit is None else limit
 
     start = time.perf_counter()
 

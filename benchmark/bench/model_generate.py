@@ -16,8 +16,8 @@ from openai import OpenAI, omit
 
 
 def opeanai_model_generate_single_answer(
-    model_name: str = "Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS",
-    base_url: str = "http://127.0.0.1:8081/v1",
+    model_name: str = "/model",
+    base_url: str = "http://127.0.0.1:8000/v1",
     prompt: str = "London is the capital of ",
     max_new_tokens: int = 4096,
     reasoning_budget_tokens: int | None = 3072,
@@ -28,15 +28,10 @@ def opeanai_model_generate_single_answer(
 ):
     client = OpenAI(base_url=base_url, api_key="none")
 
-    extra_body = {"top_k": top_k} if do_sample else {}
-    if reasoning_budget_tokens is not None:
-        extra_body["reasoning_budget_tokens"] = reasoning_budget_tokens
-
     response = client.chat.completions.create(
         model=model_name,
         messages=[{"role": "user", "content": prompt}],
         max_tokens=max_new_tokens,
-        extra_body=extra_body,
         temperature=temperature if do_sample else 0.0,
         top_p=top_p if do_sample else omit,
     )
@@ -45,5 +40,6 @@ def opeanai_model_generate_single_answer(
 
 
 if __name__ == "__main__":
+    prompt = "London is the capital of "
     answer = opeanai_model_generate_single_answer()
-    print(answer)
+    print(prompt, answer)

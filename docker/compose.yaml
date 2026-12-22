@@ -1,0 +1,33 @@
+services:
+  api:
+    image: vllm/vllm-openai:v0.34.0
+    pull_policy: never
+    shm_size: 1gb
+    volumes:
+      - type: bind
+        source: ../models/Qwen/Qwen3.5-0.8B
+        target: /model
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      NCCL_SOCKET_IFNAME: eth0
+    entrypoint:
+      - vllm
+      - serve
+      - /model
+      - --served-model-name=Qwen/Qwen3.5-0.8B
+      - --max-model-len=5120
+      - --max-num-seqs=4
+      - --max-num-batched-tokens=5120
+      - --distributed-executor-backend=mp
+      - --language-model-only
+    command: ["--host=0.0.0.0", "--port=8000"]
+    ports: ["127.0.0.1:8000:8000"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]
+              capabilities: [gpu]

@@ -39,7 +39,7 @@ def run_ifbench(
     ifbench_dir: str | Path = "IFBench",
     data: str | Path = "IFBench/data/IFBench_test.jsonl",
     responses_path: str | Path = "src/bench/log/ifbench.jsonl",
-    batch: int = 1,
+    batch: int | None = None,
     strict: bool = False,
     limit: int | None = 50,
 ) -> tuple[float, float]:
@@ -57,6 +57,9 @@ def run_ifbench(
         )
         for x in evaluation_lib.read_prompt_list(str(data))[:limit]
     ]
+
+    if batch is None:
+        batch = len(inputs) if limit is None else limit
 
     start = time.perf_counter()
 

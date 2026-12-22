@@ -58,7 +58,7 @@ def run_aime(
     generate_fn: Callable[..., str],
     dataset: str = "MathArena/aime_2026",
     responses_path: str | Path = "src/bench/log/aime_2026_responses.jsonl",
-    batch: int = 1,
+    batch: int | None = None,
     repeats: int = 1,
     limit: int | None = None,
 ) -> tuple[float, float]:
@@ -70,6 +70,9 @@ def run_aime(
 
     rows = _load_rows(dataset)[:limit]
     tasks = [(row, attempt) for row in rows for attempt in range(repeats)]
+
+    if batch is None:
+        batch = len(tasks) if limit is None else limit
 
     start = time.perf_counter()
 

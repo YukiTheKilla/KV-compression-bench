@@ -3,6 +3,9 @@ __pycache__/
 *.py[codz]
 *$py.class
 
+models/*
+!models/README.md
+
 # C extensions
 *.so
 
