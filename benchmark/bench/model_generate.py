@@ -1,6 +1,13 @@
 """Функция для отправки запросов на модели"""
 
+from time import perf_counter
+
 from openai import OpenAI, omit
+
+if __package__:
+    from .metrics import RequestTiming, RunMetrics
+else:  # Direct execution of this module.
+    from metrics import RequestTiming, RunMetrics
 
 # $strata launch --family swift --model IQ2_XS --port 8081 --parallel 8 --context 5k
 # $strata launch --family qwen --model IQ2_XS --port 8081 --parallel 8 --context 5k
@@ -25,18 +32,48 @@ def opeanai_model_generate_single_answer(
     temperature: float = 1,
     top_p: float = 0.95,
     top_k: int = 20,
+    metrics: RunMetrics | None = None,
 ):
-    client = OpenAI(base_url=base_url, api_key="none")
+    with OpenAI(base_url=base_url, api_key="none") as client:
+        params = {
+            "model": model_name,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": max_new_tokens,
+            "temperature": temperature if do_sample else 0.0,
+            "top_p": top_p if do_sample else omit,
+        }
+        if metrics is None:
+            response = client.chat.completions.create(**params)
+            return response.choices[0].message.content
 
-    response = client.chat.completions.create(
-        model=model_name,
-        messages=[{"role": "user", "content": prompt}],
-        max_tokens=max_new_tokens,
-        temperature=temperature if do_sample else 0.0,
-        top_p=top_p if do_sample else omit,
-    )
-
-    return response.choices[0].message.content
+        metrics.begin()
+        timing = RequestTiming(start=perf_counter(), end=0)
+        content = []
+        success = False
+        try:
+            with client.chat.completions.create(
+                **params, stream=True, stream_options={"include_usage": True}
+            ) as stream:
+                for chunk in stream:
+                    if chunk.usage is not None:
+                        timing.tokens = chunk.usage.completion_tokens
+                    if chunk.choices:
+                        delta = chunk.choices[0].delta
+                        if (
+                            delta.content
+                            or getattr(delta, "reasoning_content", None)
+                            or getattr(delta, "reasoning", None)
+                        ):
+                            timing.last = perf_counter()
+                            if timing.first is None:
+                                timing.first = timing.last
+                        if delta.content:
+                            content.append(delta.content)
+            success = True
+            return "".join(content)
+        finally:
+            timing.end = perf_counter()
+            metrics.record(timing, success)
 
 
 if __name__ == "__main__":

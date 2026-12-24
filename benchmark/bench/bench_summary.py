@@ -62,6 +62,7 @@ def parse(
     path, ifbench_repo = Path(path), Path(ifbench_repo)
     bench = path.parent.name
     hits = total = 0
+    performance = None
     elapsed = None
 
     with path.open(encoding="utf-8") as file:
@@ -72,7 +73,8 @@ def parse(
                 continue
             if not isinstance(rec, dict):
                 continue
-            if rec.keys() == {"time_spend"}:
+            if "time_spend" in rec:
+                performance = rec.get("performance")
                 elapsed = rec["time_spend"]
                 continue
             correct = is_correct(rec, bench, ifbench_repo, ifbench_mode)
@@ -86,7 +88,53 @@ def parse(
         "score": 100 * hits / total if total else None,
         "n": total,
         "time": elapsed,
+        "performance": performance,
     }
+
+
+REQUEST_METRICS = {
+    "output_tokens_per_s": "Throughput (tokens/s)",
+    "requests_per_s": "Requests/s",
+    "ttft_mean_ms": "Mean TTFT (ms)",
+    "tpot_mean_ms": "Mean TPOT (ms/token)",
+    "latency_p95_ms": "Latency p95 (ms)",
+}
+GPU_METRICS = {
+    "utilization_pct": "Utilization (%)",
+    "vram_used_mib": "VRAM (MiB)",
+    "temperature_c": "Temperature (°C)",
+}
+
+
+def metric_values(row: dict) -> dict:
+    performance = row.get("performance") or {}
+    values = {"answer_quality": row["score"], "elapsed_time_s": row["time"]}
+    values.update({key: performance.get(key) for key in REQUEST_METRICS})
+    for device, sensors in performance.get("gpu", {}).items():
+        for key in GPU_METRICS:
+            for stat in ("mean", "max"):
+                values[f"gpu_{device}_{key}_{stat}"] = (sensors.get(key) or {}).get(
+                    stat
+                )
+    return values
+
+
+def metric_labels(rows: list[dict]) -> dict:
+    labels = {
+        "answer_quality": "Результат из 100",
+        "elapsed_time_s": "Время (сек)",
+        **REQUEST_METRICS,
+    }
+    devices = {
+        device
+        for row in rows
+        for device in (row.get("performance") or {}).get("gpu", {})
+    }
+    for device in sorted(devices):
+        for key, label in GPU_METRICS.items():
+            for stat in ("mean", "max"):
+                labels[f"gpu_{device}_{key}_{stat}"] = f"GPU {device} {label} {stat}"
+    return labels
 
 
 def print_table(rows: list[dict]) -> None:
@@ -124,7 +172,9 @@ def plot(
         raise ValueError("base_colors must be 3 or 4")
     palette = ("tab:blue", "tab:orange", "tab:green", "tab:purple")[:base_colors]
     results = {
-        (row["bench"], row["model"].removeprefix(f"{row['bench']}_")): row
+        (row["bench"], row["model"].removeprefix(f"{row['bench']}_")): metric_values(
+            row
+        )
         for row in rows
         if row["bench"] in benches
     }
@@ -154,10 +204,12 @@ def plot(
     if output_dir is not None:
         output_dir.mkdir(parents=True, exist_ok=True)
 
-    for key, ylabel, filename in (
-        ("score", "Результат из 100", "Figure_1.png"),
-        ("time", "Время выполнения, сек", "Figure_2.png"),
-    ):
+    for key, ylabel in metric_labels(rows).items():
+        measured = [
+            values[key] for values in results.values() if values.get(key) is not None
+        ]
+        if not measured:
+            continue
         fig, ax = plt.subplots(figsize=(11, height), facecolor="#fcfcfb")
         fig.subplots_adjust(
             left=0.10, right=0.97, top=0.95, bottom=legend_height / height
@@ -177,12 +229,14 @@ def plot(
                     values.append(value)
 
             bars = ax.bar(xs, values, width=width * 0.88, **style)
-            ax.bar_label(bars, fmt="%.1f", padding=4, fontsize=10)
+            ax.bar_label(
+                bars,
+                fmt=lambda value: f"{value:,.3f}".rstrip("0").rstrip("."),
+                padding=4,
+                fontsize=10,
+            )
 
-        peak = max(
-            (row[key] for row in results.values() if row[key] is not None), default=0
-        )
-        ax.set_ylim(0, 110 if key == "score" else max(1, peak * 1.15))
+        ax.set_ylim(0, 110 if key == "answer_quality" else max(measured) * 1.15 or 1)
         ax.set_xlim(-0.5, len(benches) - 0.5)
         ax.set_xticks(positions, list(benches.values()))
         ax.tick_params(axis="x", length=0, pad=8)
@@ -196,7 +250,7 @@ def plot(
         )
 
         if output_dir is not None:
-            fig.savefig(output_dir / filename)
+            fig.savefig(output_dir / f"{key}.png")
         if not show_plot:
             plt.close(fig)
 
@@ -212,12 +266,18 @@ def bench_summary(
     show_plot: bool = False,
     save_plot: str | Path | None = None,
     base_colors: Literal[3, 4] = 3,
+    model_name: str | None = None,
 ) -> list[dict]:
     log_dir = Path(log_dir)
     files = [
         path
         for path in sorted(log_dir.glob("*/*.jsonl"))
         if path.parent.name != "squad"
+        and (
+            model_name is None
+            or path.stem == model_name
+            or path.stem.startswith(model_name + "_")
+        )
     ]
     if not files:
         raise FileNotFoundError(f"Нет JSONL-файлов по пути {log_dir}/*/*.jsonl")
@@ -241,15 +301,20 @@ def _is_time_spend(line: str) -> bool:
         rec = json.loads(line)
     except json.JSONDecodeError:
         return False
-    return isinstance(rec, dict) and rec.keys() == {"time_spend"}
+    return isinstance(rec, dict) and "time_spend" in rec
 
 
-def append_time_spend(path: str | Path, elapsed: float) -> None:
+def append_time_spend(
+    path: str | Path, elapsed: float, *, performance: dict | None = None
+) -> None:
     """Дописывает {"time_spend": N} в конец JSONL, заменяя прежнюю строку time_spend."""
     path = Path(path)
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     lines = [line for line in lines if line.strip() and not _is_time_spend(line)]
-    lines.append(json.dumps({"time_spend": round(elapsed)}))
+    footer = {"time_spend": round(elapsed)}
+    if performance is not None:
+        footer["performance"] = performance
+    lines.append(json.dumps(footer))
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
