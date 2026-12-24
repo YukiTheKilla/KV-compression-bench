@@ -8,7 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from statistics import fmean
 from threading import Event, Lock, Thread
-
+from urllib.request import urlopen
 
 @dataclass
 class RequestTiming:
@@ -20,7 +20,7 @@ class RequestTiming:
 
 
 class RunMetrics:
-    def __init__(self):
+    def __init__(self, kv_cache_total_mb):
         self._lock = Lock()
         self.requests = []
         self.failures = []
@@ -29,12 +29,18 @@ class RunMetrics:
         self.gpu_error = None
         self.stop = Event()
         self.sampler = None
-
+        self.kv_cache_total_mb = kv_cache_total_mb
+        self.kv_cache = []
+        self.kv_error = None
+        self.kv_sampler = None
+        
     def begin(self):
         with self._lock:
             if self.sampler is None:
                 self.sampler = Thread(target=self._sample_gpu, daemon=True)
                 self.sampler.start()
+                self.kv_sampler = Thread(target=self._sample_kv_cache, daemon=True)
+                self.kv_sampler.start()
 
     def record(self, timing, success):
         with self._lock:
@@ -44,6 +50,7 @@ class RunMetrics:
         self.stop.set()
         if self.sampler is not None:
             self.sampler.join()
+            self.kv_sampler.join()
 
     def _sample_gpu(self):
         command = [
@@ -77,7 +84,24 @@ class RunMetrics:
                 return
             if self.stop.wait(1):
                 return
-
+            
+    def _sample_kv_cache(self):
+        while True:
+            try:
+                with urlopen("http://127.0.0.1:8000/metrics", timeout=5) as response:
+                    lines = response.read().decode().splitlines()
+                usage = fmean(
+                    float(line.rsplit(" ", 1)[1])
+                    for line in lines
+                    if line.startswith("vllm:kv_cache_usage_perc{")
+                )
+                self.kv_cache.append(usage * self.kv_cache_total_mb)
+            except (OSError, ValueError) as exc:  # включая отсутствие метрики
+                self.kv_error = str(exc)
+                return
+            if self.stop.wait(1):
+                return
+            
     def summary(self):
         requests = self.requests
         attempts = requests + self.failures
@@ -109,6 +133,14 @@ class RunMetrics:
             "tpot_mean_ms": fmean(tpot) if tpot else None,
             "latency_p95_ms": latency[math.ceil(0.95 * len(latency)) - 1]
             if latency
+            else None,
+            "kv_cache_error": self.kv_error,
+            "kv_cache_mb": {
+                "mean": fmean(self.kv_cache),
+                "max": max(self.kv_cache),
+                "samples": len(self.kv_cache),
+            }
+            if self.kv_cache
             else None,
             "gpu_host": self.gpu_host or "local",
             "gpu_error": self.gpu_error,

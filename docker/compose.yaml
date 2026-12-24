@@ -5,7 +5,7 @@ services:
     shm_size: 1gb
     volumes:
       - type: bind
-        source: ../models/Qwen/Qwen3.5-0.8B
+        source: ../models/Qwen/Qwen3.5-4B
         target: /model
         read_only: true
         bind:
@@ -16,17 +16,17 @@ services:
       - vllm
       - serve
       - /model
-      - --served-model-name=Qwen/Qwen3.5-0.8B
-      - --max-model-len=5120
-      - --max-num-seqs=4
-      - --max-num-batched-tokens=5120
-      - --distributed-executor-backend=mp
+      - --served-model-name=Qwen/Qwen3.5-4B
+      - --max-model-len=33792
+      - --max-num-seqs=16
       - --language-model-only
     command:
       - --host=0.0.0.0
       - --port=8000
+      - --gpu-memory-utilization=0.85
+      - --kv-cache-memory-bytes=4294967296
       - --attention-backend=FLASHINFER
-      - --kv-cache-dtype=fp8
+      - --kv-cache-dtype=auto
     ports: ["127.0.0.1:8000:8000"]
     deploy:
       resources:
