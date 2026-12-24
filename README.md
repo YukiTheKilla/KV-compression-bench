@@ -1,7 +1,16 @@
 # KV-compression-bench
-KV cache: comparison of compression methods
 
-Things to do:
-Descriptive statistics. Hypotheses about reducing VRAM without compromising quality. Correlation between cache size, VRAM, and quality. VRAM regression ~ length/compression. Degradation classification. VRAM/latency dynamics.
+This project benchmarks KV-cache formats and attention backends for `Qwen/Qwen3.5-0.8B` on vLLM 0.34.0. It examines how context length and configuration affect GPU memory use, latency, and answer quality.
 
-I choose model Qwen/Qwen3.5-0.8B, launched with vLLM engine.
+## Configurations
+
+Use one row per run.
+
+| Configuration | vLLM server flags |
+| --- | --- |
+| FlashInfer | `--attention-backend FLASHINFER` |
+| FP8 KV-cache | `--attention-backend FLASHINFER --kv-cache-dtype fp8` |
+| Per-token-head INT4 KV-cache | `--attention-backend FLASHINFER --kv-cache-dtype int4_per_token_head` |
+| TurboQuant K3/V4 | `--attention-backend FLASHINFER --kv-cache-dtype turboquant_k3v4_nc` |
+| FlashAttention-3 | `--attention-backend FLASH_ATTN --attention-config.flash_attn_version=3` |
+| FlashAttention-4 | `--attention-backend FLASH_ATTN --attention-config.flash_attn_version=4` |
