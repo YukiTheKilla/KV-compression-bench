@@ -25,8 +25,8 @@ services:
     - --port=8000
     - --gpu-memory-utilization=0.85
     - --kv-cache-memory-bytes=4294967296
-    - --attention-backend=TRITON_ATTN
-    - --kv-cache-dtype=bfloat16
+    - --attention-backend=TURBOQUANT
+    - --kv-cache-dtype=turboquant_3bit_nc
     ports:
     - 127.0.0.1:8000:8000
     deploy:
