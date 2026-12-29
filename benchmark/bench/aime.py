@@ -81,7 +81,7 @@ def run_aime(
     with (
         responses_path.open("w", encoding="utf-8") as f,
         ThreadPoolExecutor(batch) as pool,
-        tqdm(total=len(tasks), desc="AIME", unit="req", ncols=80) as bar,
+        tqdm(total=len(tasks), desc="[INFO] | AIME", unit="req", ncols=80, leave=False) as bar,
     ):
         futures = {
             pool.submit(

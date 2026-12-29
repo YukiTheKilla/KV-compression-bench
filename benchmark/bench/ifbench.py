@@ -69,7 +69,7 @@ def run_ifbench(
     with (
         responses_path.open("w", encoding="utf-8") as f,
         ThreadPoolExecutor(batch) as pool,
-        tqdm(total=len(inputs), desc="IFBench", unit="req", ncols=80) as bar,
+        tqdm(total=len(inputs), desc="[INFO] | IFBench", unit="req", ncols=80, leave=False) as bar,
     ):
         futures = {
             pool.submit(_generate, generate_fn, prompt): prompt for prompt in todo

@@ -89,7 +89,7 @@ def run_gpqa_diamond(
     with (
         responses_path.open("w", encoding="utf-8") as f,
         ThreadPoolExecutor(batch) as pool,
-        tqdm(total=len(tasks), desc="GPQA Diamond", unit="req", ncols=80) as bar,
+        tqdm(total=len(tasks), desc="[INFO] | GPQA Diamond", unit="req", ncols=80, leave=False) as bar,
     ):
         futures = {
             pool.submit(_generate, generate_fn, prompt): i

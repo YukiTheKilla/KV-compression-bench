@@ -111,7 +111,7 @@ def run_hle(
     with (
         responses_path.open("w", encoding="utf-8") as f,
         ThreadPoolExecutor(batch) as pool,
-        tqdm(total=len(rows), desc="HLE", unit="req", ncols=80) as bar,
+        tqdm(total=len(rows), desc="[INFO] | HLE", unit="req", ncols=80, leave=False) as bar,
     ):
         futures = [pool.submit(_solve, generate_fn, judge_fn, row) for row in rows]
         for future in as_completed(futures):
