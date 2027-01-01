@@ -1,6 +1,6 @@
 # KV-compression-bench
 
-This project benchmarks KV-cache formats and attention backends for `Qwen/Qwen3.5-0.8B` on vLLM 0.34
+This project benchmarks KV-cache formats and attention backends for `Qwen/Qwen3.5-4B` on vLLM 0.34
 
 ## Things to do:
 Descriptive statistics. Hypotheses about reducing VRAM without compromising quality. Correlation between cache size, VRAM, and quality. VRAM regression ~ length/compression. Degradation classification. VRAM/latency dynamics.
