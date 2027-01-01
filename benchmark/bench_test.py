@@ -23,9 +23,9 @@ def run_benchmarks(model_log_name: str, configuration_name: str, summary: bool=F
         
     runs = (
         (bench.run_ifbench, f"log/benchmark/ifbench/{model_log_name}_{configuration_name}.jsonl"),
-        #(bench.run_gpqa_diamond, f"log/benchmark/gpqa_diamond/{model_log_name}_{configuration_name}.jsonl"),
-        #(bench.run_aime, f"log/benchmark/aime/{model_log_name}_{configuration_name}.jsonl"),
-        #(bench.run_hle, f"log/benchmark/hle/{model_log_name}_{configuration_name}.jsonl"),
+        (bench.run_gpqa_diamond, f"log/benchmark/gpqa_diamond/{model_log_name}_{configuration_name}.jsonl"),
+        (bench.run_aime, f"log/benchmark/aime/{model_log_name}_{configuration_name}.jsonl"),
+        (bench.run_hle, f"log/benchmark/hle/{model_log_name}_{configuration_name}.jsonl"),
     )
     if test_launch:
         runs = ((bench.run_ifbench, f"log/benchmark/ifbench/{model_log_name}_{configuration_name}.jsonl"),)
@@ -34,7 +34,7 @@ def run_benchmarks(model_log_name: str, configuration_name: str, summary: bool=F
         metrics = bench.RunMetrics(kv_cache_total_mb=4 * 1024)
         try:
             score, elapsed = run(
-                partial(generate, metrics=metrics), responses_path=path, limit=16, batch=16 #16
+                partial(generate, metrics=metrics), responses_path=path, limit=16, batch=16
             )
         finally:
             metrics.close()
@@ -81,15 +81,15 @@ if __name__ == "__main__":
     config_table = (
         ("TA", "TRITON_ATTN", "bfloat16"),
         
-        ("TA_fp8", "TRITON_ATTN", "fp8"),
-        ("TA_fp8_pth", "TRITON_ATTN", "fp8_per_token_head"),
-        ("TA_int8_pth", "TRITON_ATTN", "int8_per_token_head"),
-        ("TA_int4_pth", "TRITON_ATTN", "int4_per_token_head"),
+        #("TA_fp8", "TRITON_ATTN", "fp8"),
+        #("TA_fp8_pth", "TRITON_ATTN", "fp8_per_token_head"),
+        #("TA_int8_pth", "TRITON_ATTN", "int8_per_token_head"),
+        #("TA_int4_pth", "TRITON_ATTN", "int4_per_token_head"),
         
-        ("TQ_K8V4", "TURBOQUANT", "turboquant_k8v4"),
-        ("TQ_K3V4", "TURBOQUANT", "turboquant_k3v4_nc"),
-        ("TQ_4bit", "TURBOQUANT", "turboquant_4bit_nc"),
-        ("TQ_3bit", "TURBOQUANT", "turboquant_3bit_nc"),
+        #("TQ_K8V4", "TURBOQUANT", "turboquant_k8v4"),
+        #("TQ_K3V4", "TURBOQUANT", "turboquant_k3v4_nc"),
+        #("TQ_4bit", "TURBOQUANT", "turboquant_4bit_nc"),
+        #("TQ_3bit", "TURBOQUANT", "turboquant_3bit_nc"),
     )
     
     bar = tqdm(config_table, unit="cfg", ncols=80)

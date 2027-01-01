@@ -11,6 +11,26 @@ class BarStyle(TypedDict):
     edgecolor: str
     hatch: str
 
+CONFIG_STYLES: dict[str, BarStyle] = {
+    "TA": {"facecolor": "#7f7f7f", "edgecolor": "none", "hatch": ""},
+    "TA_fp8": {"facecolor": "#3a73e6", "edgecolor": "none", "hatch": ""},
+    "TA_fp8_pth": {"facecolor": "#3162c5", "edgecolor": "white", "hatch": "/"},
+    "TA_int8_pth": {"facecolor": "#2952a3", "edgecolor": "white", "hatch": "//"},
+    "TA_int4_pth": {"facecolor": "#204182", "edgecolor": "white", "hatch": "///"},
+    "TQ_K8V4": {"facecolor": "#e67317", "edgecolor": "none", "hatch": ""},
+    "TQ_K3V4": {"facecolor": "#c56214", "edgecolor": "white", "hatch": "/"},
+    "TQ_4bit": {"facecolor": "#a35210", "edgecolor": "white", "hatch": "//"},
+    "TQ_3bit": {"facecolor": "#82410d", "edgecolor": "white", "hatch": "///"},
+}
+
+def config_of(model: str) -> str | None:
+    return next((name for name in CONFIG_STYLES if model.endswith(f"_{name}")), None)
+
+def model_order(model: str) -> tuple[int, str]:
+    config = config_of(model)
+    order = list(CONFIG_STYLES)
+    return (order.index(config) if config else len(order), model.casefold())
+
 
 IFBenchMode = Literal["loose", "strict"]
 SCORE_KEYS = ("score", "correct", "passed", "follow_all_instructions")
@@ -110,6 +130,9 @@ def metric_values(row: dict) -> dict:
     performance = row.get("performance") or {}
     values = {"answer_quality": row["score"], "elapsed_time_s": row["time"]}
     values.update({key: performance.get(key) for key in REQUEST_METRICS})
+    kv_cache = performance.get("kv_cache_mb") or {}
+    for stat in ("mean", "max"):
+        values[f"kv_cache_mb_{stat}"] = kv_cache.get(stat)
     for device, sensors in performance.get("gpu", {}).items():
         for key in GPU_METRICS:
             for stat in ("mean", "max"):
@@ -124,6 +147,8 @@ def metric_labels(rows: list[dict]) -> dict:
         "answer_quality": "Результат из 100",
         "elapsed_time_s": "Время (сек)",
         **REQUEST_METRICS,
+        "kv_cache_mb_mean": "KV cache mean (MB)",
+        "kv_cache_mb_max": "KV cache max (MB)",
     }
     devices = {
         device
@@ -167,6 +192,7 @@ def plot(
         "aime": "AIME",
         "gpqa_diamond": "GPQA Diamond",
         "ifbench": "IFBench",
+        "hle": "HLE",
     }
     if base_colors not in (3, 4):
         raise ValueError("base_colors must be 3 or 4")
@@ -181,12 +207,16 @@ def plot(
     if not results:
         return
 
-    models = sorted({model for _, model in results}, key=str.casefold)
+    models = sorted({model for _, model in results}, key=model_order)
     positions = range(len(benches))
     width = 0.72 / len(models)
 
     styles: list[BarStyle] = []
-    for i in range(len(models)):
+    for i, model in enumerate(models):
+        config = config_of(model)
+        if config is not None:
+            styles.append(CONFIG_STYLES[config])
+            continue
         cycle, color = divmod(i, len(palette))
         styles.append(
             {
@@ -198,7 +228,7 @@ def plot(
 
     handles = [Patch(label=model, **style) for model, style in zip(models, styles)]
     legend_height = 0.65 + 0.24 * len(models)
-    height = 4.7 + legend_height
+    height = max(4.7, 0.25 * len(models) * len(benches)) + legend_height
 
     output_dir = Path(save_plot) if save_plot is not None else None
     if output_dir is not None:
@@ -210,37 +240,42 @@ def plot(
         ]
         if not measured:
             continue
-        fig, ax = plt.subplots(figsize=(11, height), facecolor="#fcfcfb")
-        fig.subplots_adjust(
-            left=0.10, right=0.97, top=0.95, bottom=legend_height / height
+        fig, axes = plt.subplots(
+            len(benches), 1, figsize=(11, height), facecolor="#fcfcfb", squeeze=False
         )
-        ax.set_facecolor("#fcfcfb")
-        ax.spines[["top", "right"]].set_visible(False)
-        ax.set_axisbelow(True)
-        ax.grid(axis="y", color="#e6e5e0")
+        fig.subplots_adjust(
+            left=0.13,
+            right=0.97,
+            top=0.97,
+            bottom=legend_height / height,
+            hspace=0.35,
+        )
 
-        for i, (model, style) in enumerate(zip(models, styles)):
-            offset = (i - (len(models) - 1) / 2) * width
-            xs, values = [], []
-            for x, bench in enumerate(benches):
+        for ax, (bench, title) in zip(axes.flat, benches.items()):
+            ax.set_facecolor("#fcfcfb")
+            ax.spines[["top", "right"]].set_visible(False)
+            ax.set_axisbelow(True)
+            ax.grid(axis="x", color="#e6e5e0")
+
+            bench_values = []
+            for i, (model, style) in enumerate(zip(models, styles)):
                 value = results.get((bench, model), {}).get(key)
-                if value is not None:
-                    xs.append(x + offset)
-                    values.append(value)
+                if value is None:
+                    continue
+                bench_values.append(value)
+                bars = ax.barh(i, value, height=0.85, **style)
+                ax.bar_label(
+                    bars,
+                    fmt=lambda value: f"{value:,.0f}".rstrip("0").rstrip("."),
+                    padding=4,
+                    fontsize=10,
+                )
+            ax.set_xlim(0, max(bench_values, default=0) * 1.15 or 1)
+            ax.set_ylim(len(models) - 0.5, -0.5)
+            ax.set_yticks([(len(models) - 1) / 2], [title])
+            ax.tick_params(axis="y", length=0, pad=8)
 
-            bars = ax.bar(xs, values, width=width * 0.88, **style)
-            ax.bar_label(
-                bars,
-                fmt=lambda value: f"{value:,.3f}".rstrip("0").rstrip("."),
-                padding=4,
-                fontsize=10,
-            )
-
-        ax.set_ylim(0, 110 if key == "answer_quality" else max(measured) * 1.15 or 1)
-        ax.set_xlim(-0.5, len(benches) - 0.5)
-        ax.set_xticks(positions, list(benches.values()))
-        ax.tick_params(axis="x", length=0, pad=8)
-        ax.set_ylabel(ylabel)
+        axes[-1, 0].set_xlabel(ylabel)
         fig.legend(
             handles=handles,
             loc="lower center",
