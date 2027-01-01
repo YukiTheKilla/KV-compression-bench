@@ -84,6 +84,7 @@ def parse(
     hits = total = 0
     performance = None
     elapsed = None
+    lengths = []
 
     with path.open(encoding="utf-8") as file:
         for line in file:
@@ -97,6 +98,10 @@ def parse(
                 performance = rec.get("performance")
                 elapsed = rec["time_spend"]
                 continue
+            response = rec.get("response")
+            if isinstance(response, str):
+                lengths.append(len(response))
+            
             correct = is_correct(rec, bench, ifbench_repo, ifbench_mode)
             if correct is not None:
                 hits += correct
@@ -109,7 +114,10 @@ def parse(
         "n": total,
         "time": elapsed,
         "performance": performance,
+        "answer_length_mean": sum(lengths) / len(lengths) if lengths else None,
+        "answer_length_max": max(lengths, default=None),
     }
+    
 
 
 REQUEST_METRICS = {
@@ -133,6 +141,7 @@ def metric_values(row: dict) -> dict:
     kv_cache = performance.get("kv_cache_mb") or {}
     for stat in ("mean", "max"):
         values[f"kv_cache_mb_{stat}"] = kv_cache.get(stat)
+        values[f"answer_length_{stat}"] = row[f"answer_length_{stat}"]
     for device, sensors in performance.get("gpu", {}).items():
         for key in GPU_METRICS:
             for stat in ("mean", "max"):
@@ -141,7 +150,6 @@ def metric_values(row: dict) -> dict:
                 )
     return values
 
-
 def metric_labels(rows: list[dict]) -> dict:
     labels = {
         "answer_quality": "Результат из 100",
@@ -149,6 +157,8 @@ def metric_labels(rows: list[dict]) -> dict:
         **REQUEST_METRICS,
         "kv_cache_mb_mean": "KV cache mean (MB)",
         "kv_cache_mb_max": "KV cache max (MB)",
+        "answer_length_mean": "Answer length mean (chars)",
+        "answer_length_max": "Answer length max (chars)",
     }
     devices = {
         device
@@ -208,8 +218,6 @@ def plot(
         return
 
     models = sorted({model for _, model in results}, key=model_order)
-    positions = range(len(benches))
-    width = 0.72 / len(models)
 
     styles: list[BarStyle] = []
     for i, model in enumerate(models):
@@ -266,7 +274,7 @@ def plot(
                 bars = ax.barh(i, value, height=0.85, **style)
                 ax.bar_label(
                     bars,
-                    fmt=lambda value: f"{value:,.0f}".rstrip("0").rstrip("."),
+                    fmt=lambda value: f"{value:,.0f}",
                     padding=4,
                     fontsize=10,
                 )

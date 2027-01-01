@@ -48,10 +48,10 @@ def run_benchmarks(model_log_name: str, configuration_name: str, summary: bool=F
     return 0
 
 def compose_up():
-    subprocess.run("sudo docker compose -f docker/compose.yaml up -d --remove-orphans".split(), check=True)
+    subprocess.run("sudo docker compose -f docker/compose.yaml --progress quiet up -d --remove-orphans".split(), check=True)
 
 def compose_stop():
-    subprocess.run("sudo docker compose -f docker/compose.yaml stop".split(), check=True)
+    subprocess.run("sudo docker compose -f docker/compose.yaml --progress quiet stop".split(), check=True)
 
 def set_flags(backend, dtype, path="docker/compose.yaml"):
     with open(path) as f:
@@ -81,15 +81,15 @@ if __name__ == "__main__":
     config_table = (
         ("TA", "TRITON_ATTN", "bfloat16"),
         
-        #("TA_fp8", "TRITON_ATTN", "fp8"),
-        #("TA_fp8_pth", "TRITON_ATTN", "fp8_per_token_head"),
-        #("TA_int8_pth", "TRITON_ATTN", "int8_per_token_head"),
-        #("TA_int4_pth", "TRITON_ATTN", "int4_per_token_head"),
+        ("TA_fp8", "TRITON_ATTN", "fp8"),
+        ("TA_fp8_pth", "TRITON_ATTN", "fp8_per_token_head"),
+        ("TA_int8_pth", "TRITON_ATTN", "int8_per_token_head"),
+        ("TA_int4_pth", "TRITON_ATTN", "int4_per_token_head"),
         
-        #("TQ_K8V4", "TURBOQUANT", "turboquant_k8v4"),
-        #("TQ_K3V4", "TURBOQUANT", "turboquant_k3v4_nc"),
-        #("TQ_4bit", "TURBOQUANT", "turboquant_4bit_nc"),
-        #("TQ_3bit", "TURBOQUANT", "turboquant_3bit_nc"),
+        ("TQ_K8V4", "TURBOQUANT", "turboquant_k8v4"),
+        ("TQ_K3V4", "TURBOQUANT", "turboquant_k3v4_nc"),
+        ("TQ_4bit", "TURBOQUANT", "turboquant_4bit_nc"),
+        ("TQ_3bit", "TURBOQUANT", "turboquant_3bit_nc"),
     )
     
     bar = tqdm(config_table, unit="cfg", ncols=80)
