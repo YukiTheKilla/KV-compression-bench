@@ -14,8 +14,8 @@ def run_benchmarks(model_log_name: str, configuration_name: str, summary: bool=F
         bench.opeanai_model_generate_single_answer,
         base_url="http://127.0.0.1:8000/v1",
         model_name=model_name,
-        max_new_tokens=32768,
-        reasoning_budget_tokens=31744,
+        max_new_tokens=24576,
+        reasoning_budget_tokens=22528,
         do_sample=True,
         temperature=1,
         top_p=0.95,
@@ -24,8 +24,8 @@ def run_benchmarks(model_log_name: str, configuration_name: str, summary: bool=F
     runs = (
         (bench.run_ifbench, f"log/benchmark/ifbench/{model_log_name}_{configuration_name}.jsonl"),
         (bench.run_gpqa_diamond, f"log/benchmark/gpqa_diamond/{model_log_name}_{configuration_name}.jsonl"),
-        (bench.run_aime, f"log/benchmark/aime/{model_log_name}_{configuration_name}.jsonl"),
-        (bench.run_hle, f"log/benchmark/hle/{model_log_name}_{configuration_name}.jsonl"),
+        #(bench.run_aime, f"log/benchmark/aime/{model_log_name}_{configuration_name}.jsonl"),
+        #(bench.run_hle, f"log/benchmark/hle/{model_log_name}_{configuration_name}.jsonl"),
     )
     if test_launch:
         runs = ((bench.run_ifbench, f"log/benchmark/ifbench/{model_log_name}_{configuration_name}.jsonl"),)
@@ -34,7 +34,7 @@ def run_benchmarks(model_log_name: str, configuration_name: str, summary: bool=F
         metrics = bench.RunMetrics(kv_cache_total_mb=4 * 1024)
         try:
             score, elapsed = run(
-                partial(generate, metrics=metrics), responses_path=path, limit=16, batch=16
+                partial(generate, metrics=metrics), responses_path=path, limit=60, batch=60
             )
         finally:
             metrics.close()
@@ -103,5 +103,5 @@ if __name__ == "__main__":
         compose_stop()
     
     bench.bench_summary(
-       log_dir="log/benchmark", save_plot=f"figures/benchmark/{model_log_name}", model_name=model_log_name
+       log_dir="log/benchmark", save_plot=f"figures/benchmark/{model_log_name}", model_name=model_log_name, tokenizer=model_name
     )

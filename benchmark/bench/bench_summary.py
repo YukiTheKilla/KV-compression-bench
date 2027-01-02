@@ -3,6 +3,7 @@ import sys
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
+from statistics import StatisticsError, correlation
 from typing import Literal, TypedDict
 
 
@@ -34,6 +35,13 @@ def model_order(model: str) -> tuple[int, str]:
 
 IFBenchMode = Literal["loose", "strict"]
 SCORE_KEYS = ("score", "correct", "passed", "follow_all_instructions")
+
+
+@cache
+def load_tokenizer(name: str):
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained(name)
 
 
 @cache
@@ -73,11 +81,11 @@ def is_correct(
         return ifbench_judge(ifbench_repo, ifbench_mode)(rec["prompt"], rec["response"])
     return None
 
-
 def parse(
     path: str | Path,
     ifbench_repo: str | Path = "IFBench",
     ifbench_mode: IFBenchMode = "loose",
+    tokenizer: str = "Qwen/Qwen3.5-4B",
 ) -> dict:
     path, ifbench_repo = Path(path), Path(ifbench_repo)
     bench = path.parent.name
@@ -100,7 +108,9 @@ def parse(
                 continue
             response = rec.get("response")
             if isinstance(response, str):
-                lengths.append(len(response))
+                lengths.append(
+                    len(load_tokenizer(tokenizer).encode(response, add_special_tokens=False))
+                )
             
             correct = is_correct(rec, bench, ifbench_repo, ifbench_mode)
             if correct is not None:
@@ -152,13 +162,13 @@ def metric_values(row: dict) -> dict:
 
 def metric_labels(rows: list[dict]) -> dict:
     labels = {
-        "answer_quality": "Результат из 100",
-        "elapsed_time_s": "Время (сек)",
+        "answer_quality": "Score (out of 100)",
+        "elapsed_time_s": "Time (s)",
         **REQUEST_METRICS,
         "kv_cache_mb_mean": "KV cache mean (MB)",
         "kv_cache_mb_max": "KV cache max (MB)",
-        "answer_length_mean": "Answer length mean (chars)",
-        "answer_length_max": "Answer length max (chars)",
+        "answer_length_mean": "Answer length mean (tokens)",
+        "answer_length_max": "Answer length max (tokens)",
     }
     devices = {
         device
@@ -171,9 +181,24 @@ def metric_labels(rows: list[dict]) -> dict:
                 labels[f"gpu_{device}_{key}_{stat}"] = f"GPU {device} {label} {stat}"
     return labels
 
-
+def kv_quality_correlation(results: dict, bench: str) -> float | None:
+    pairs = [
+        (values["kv_cache_mb_mean"], values["answer_quality"])
+        for (name, _), values in results.items()
+        if name == bench
+        and values["kv_cache_mb_mean"] is not None
+        and values["answer_quality"] is not None
+    ]
+    if len(pairs) < 2:
+        return None
+    kv_cache, quality = zip(*pairs)
+    try:
+        return correlation(kv_cache, quality)
+    except StatisticsError:
+        return None
+    
 def print_table(rows: list[dict]) -> None:
-    table = [("Бенчмарк", "Модель", "Результат", "Время (сек)")]
+    table = [("Benchmark", "Model", "Score", "Time (s)")]
     for row in rows:
         score = f"{row['score']:.1f}" if row["score"] is not None else "n/a"
         elapsed = str(row["time"]) if row["time"] is not None else "n/a"
@@ -183,6 +208,18 @@ def print_table(rows: list[dict]) -> None:
     for cells in table:
         print(" | ".join(cell.ljust(width) for cell, width in zip(cells, widths)))
 
+
+def print_correlation_table(rows: list[dict]) -> None:
+    results = {(row["bench"], row["model"]): metric_values(row) for row in rows}
+    table = [("Benchmark", "Pearson r (KV cache mean / answer quality)")]
+    for bench in dict.fromkeys(row["bench"] for row in rows):
+        value = kv_quality_correlation(results, bench)
+        table.append((bench, "n/a" if value is None else f"{value:+.2f}"))
+
+    widths = [max(map(len, column)) for column in zip(*table)]
+    print()
+    for cells in table:
+        print(" | ".join(cell.ljust(width) for cell, width in zip(cells, widths)))
 
 def plot(
     rows: list[dict],
@@ -278,7 +315,10 @@ def plot(
                     padding=4,
                     fontsize=10,
                 )
-            ax.set_xlim(0, max(bench_values, default=0) * 1.15 or 1)
+            if key == "answer_quality":
+                ax.set_xlim(0, 100)
+            else:
+                ax.set_xlim(0, max(bench_values, default=0) * 1.15 or 1)
             ax.set_ylim(len(models) - 0.5, -0.5)
             ax.set_yticks([(len(models) - 1) / 2], [title])
             ax.tick_params(axis="y", length=0, pad=8)
@@ -310,6 +350,7 @@ def bench_summary(
     save_plot: str | Path | None = None,
     base_colors: Literal[3, 4] = 3,
     model_name: str | None = None,
+    tokenizer: str = "Qwen/Qwen3.5-4B",
 ) -> list[dict]:
     log_dir = Path(log_dir)
     files = [
@@ -323,9 +364,9 @@ def bench_summary(
         )
     ]
     if not files:
-        raise FileNotFoundError(f"Нет JSONL-файлов по пути {log_dir}/*/*.jsonl")
+        raise FileNotFoundError(f"No JSONL files found at {log_dir}/*/*.jsonl")
 
-    rows = [parse(path, ifbench_repo, ifbench_mode) for path in files]
+    rows = [parse(path, ifbench_repo, ifbench_mode, tokenizer) for path in files]
     rows.sort(
         key=lambda row: (
             row["bench"],
@@ -334,6 +375,7 @@ def bench_summary(
     )
     if show_table:
         print_table(rows)
+        print_correlation_table(rows)
     if show_plot or save_plot is not None:
         plot(rows, show_plot=show_plot, save_plot=save_plot, base_colors=base_colors)
     return rows
@@ -350,7 +392,7 @@ def _is_time_spend(line: str) -> bool:
 def append_time_spend(
     path: str | Path, elapsed: float, *, performance: dict | None = None
 ) -> None:
-    """Дописывает {"time_spend": N} в конец JSONL, заменяя прежнюю строку time_spend."""
+    """Appends {"time_spend": N} to the end of the JSONL, replacing the previous time_spend line."""
     path = Path(path)
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     lines = [line for line in lines if line.strip() and not _is_time_spend(line)]

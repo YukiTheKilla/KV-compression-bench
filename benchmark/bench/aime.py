@@ -64,12 +64,13 @@ def run_aime(
 ) -> tuple[float, float]:
     """Возвращает (accuracy в %, время в секундах). generate_fn вызывается как generate_fn(prompt=...).
 
-    Каждая задача решается repeats раз, итог — средняя доля верных ответов по всем попыткам.
+    limit — общее число попыток: если он больше числа задач, задачи повторяются по кругу.
     """
     responses_path = Path(responses_path)
 
-    rows = _load_rows(dataset)[:limit]
-    tasks = [(row, attempt) for row in rows for attempt in range(repeats)]
+    rows = _load_rows(dataset)
+    total = len(rows) * repeats if limit is None else limit
+    tasks = [(rows[i % len(rows)], i // len(rows)) for i in range(total)]
 
     if batch is None:
         batch = len(tasks) if limit is None else limit

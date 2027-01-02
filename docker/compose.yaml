@@ -17,8 +17,8 @@ services:
     - serve
     - /model
     - --served-model-name=Qwen/Qwen3.5-4B
-    - --max-model-len=33792
-    - --max-num-seqs=16
+    - --max-model-len=25600
+    - --max-num-seqs=60
     - --language-model-only
     command:
     - --host=0.0.0.0
