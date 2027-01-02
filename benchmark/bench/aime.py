@@ -1,7 +1,6 @@
 """Прогон модели на AIME 2026 (MathArena/aime_2026): ответ на каждую задачу — целое число 0..999."""
 
 import json
-import re
 import sys
 import time
 from collections.abc import Callable
@@ -10,8 +9,7 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-THINK_RE = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL)
-BOXED = "\\boxed{"
+from .answer import extract_integer, final_answer
 
 PROMPT = (
     "Please reason step by step, and put your final answer within \\boxed{{}}.\n"
@@ -24,7 +22,7 @@ def _generate(generate_fn: Callable[..., str], prompt: str, retries: int = 3) ->
     for attempt in range(retries):
         try:
             answer = generate_fn(prompt=prompt) or ""
-            return THINK_RE.sub("", answer).strip()
+            return answer.strip()
         except Exception as e:  # noqa: BLE001
             print(
                 f"[WARN] | attempt {attempt + 1}/{retries} failed: {e}", file=sys.stderr
@@ -37,21 +35,6 @@ def _load_rows(dataset: str) -> list[dict]:
     from datasets import load_dataset
 
     return list(load_dataset(dataset, split="train"))
-
-
-def _extract_answer(response: str) -> int | None:
-    """Целое число из последнего \\boxed{...}; None, если его нет или внутри не одно число."""
-    start = response.rfind(BOXED)
-    if start == -1:
-        return None
-    # скобки могут быть вложенными (\boxed{\textbf{42}}), поэтому ищем парную вручную
-    depth, begin = 1, start + len(BOXED)
-    for end in range(begin, len(response)):
-        depth += {"{": 1, "}": -1}.get(response[end], 0)
-        if depth == 0:
-            numbers = re.findall(r"\d+", response[begin:end].replace(",", ""))
-            return int(numbers[0]) if len(numbers) == 1 else None
-    return None
 
 
 def run_aime(
@@ -92,7 +75,7 @@ def run_aime(
         }
         for future in as_completed(futures):
             (row, attempt), response = futures[future], future.result()
-            target, predicted = int(row["answer"]), _extract_answer(response)
+            target, predicted = int(row["answer"]), extract_integer(final_answer(response))
             correct += predicted == target
             record = {
                 "problem_idx": row["problem_idx"],

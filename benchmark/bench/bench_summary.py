@@ -1,10 +1,16 @@
 import json
 import sys
+from collections.abc import Sequence
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
-from statistics import StatisticsError, correlation
+from statistics import StatisticsError, correlation, median
 from typing import Literal, TypedDict
+
+if __package__:
+    from .answer import extract_integer, extract_letter, final_answer
+else:  # Direct execution of this module.
+    from answer import extract_integer, extract_letter, final_answer
 
 
 class BarStyle(TypedDict):
@@ -34,6 +40,14 @@ def model_order(model: str) -> tuple[int, str]:
 
 
 IFBenchMode = Literal["loose", "strict"]
+EXTRACTORS = {"aime": extract_integer, "gpqa_diamond": extract_letter}
+BENCH_TITLES = {
+    "aime": "AIME",
+    "gpqa_diamond": "GPQA Diamond",
+    "ifbench": "IFBench",
+    "hle": "HLE",
+}
+DEFAULT_BENCHES = ("gpqa_diamond", "ifbench")
 SCORE_KEYS = ("score", "correct", "passed", "follow_all_instructions")
 
 
@@ -68,17 +82,26 @@ def ifbench_judge(repo: Path, mode: IFBenchMode):
 def is_correct(
     rec: dict, bench: str, ifbench_repo: Path, ifbench_mode: IFBenchMode
 ) -> bool | None:
+    response = rec.get("response")
+    answer = final_answer(response) if isinstance(response, str) else None
+    if answer == "":  # Empty response or unfinished reasoning.
+        return False
     for key in SCORE_KEYS:
         if key in rec:
             return bool(rec[key])
     if "target" in rec and "predicted" in rec:
-        predicted = rec["predicted"]
+        # Recomputed, because old logs took "predicted" from the reasoning as well.
+        predicted = (
+            EXTRACTORS[bench](answer)
+            if bench in EXTRACTORS and answer is not None
+            else rec["predicted"]
+        )
         return (
             predicted is not None
             and str(predicted).strip() == str(rec["target"]).strip()
         )
     if bench == "ifbench" and {"prompt", "response"} <= rec.keys():
-        return ifbench_judge(ifbench_repo, ifbench_mode)(rec["prompt"], rec["response"])
+        return ifbench_judge(ifbench_repo, ifbench_mode)(rec["prompt"], answer)
     return None
 
 def parse(
@@ -125,16 +148,24 @@ def parse(
         "time": elapsed,
         "performance": performance,
         "answer_length_mean": sum(lengths) / len(lengths) if lengths else None,
+        "answer_length_median": median(lengths) if lengths else None,
         "answer_length_max": max(lengths, default=None),
     }
     
 
 
+STATS = ("mean", "median", "max")
 REQUEST_METRICS = {
     "output_tokens_per_s": "Throughput (tokens/s)",
     "requests_per_s": "Requests/s",
-    "ttft_mean_ms": "Mean TTFT (ms)",
-    "tpot_mean_ms": "Mean TPOT (ms/token)",
+    "ttft_mean_ms": "Mean TTFT, queue included (ms)",
+    "queue_mean_ms": "Mean queue time (ms)",
+    "prefill_mean_ms": "Mean prefill time (ms)",
+    "prefill_tokens_per_s": "Prefill speed per request (tokens/s)",
+    "tpot_mean_ms": "Mean TPOT, pauses included (ms/token)",
+    "itl_median_ms": "Median inter-token latency, pure decode (ms)",
+    "itl_max_ms": "Longest pause between tokens (ms)",
+    "preemptions": "Preemptions",
     "latency_p95_ms": "Latency p95 (ms)",
 }
 GPU_METRICS = {
@@ -149,12 +180,14 @@ def metric_values(row: dict) -> dict:
     values = {"answer_quality": row["score"], "elapsed_time_s": row["time"]}
     values.update({key: performance.get(key) for key in REQUEST_METRICS})
     kv_cache = performance.get("kv_cache_mb") or {}
-    for stat in ("mean", "max"):
+    running = performance.get("running_requests") or {}
+    for stat in STATS:
         values[f"kv_cache_mb_{stat}"] = kv_cache.get(stat)
+        values[f"running_requests_{stat}"] = running.get(stat)
         values[f"answer_length_{stat}"] = row[f"answer_length_{stat}"]
     for device, sensors in performance.get("gpu", {}).items():
         for key in GPU_METRICS:
-            for stat in ("mean", "max"):
+            for stat in STATS:
                 values[f"gpu_{device}_{key}_{stat}"] = (sensors.get(key) or {}).get(
                     stat
                 )
@@ -165,11 +198,11 @@ def metric_labels(rows: list[dict]) -> dict:
         "answer_quality": "Score (out of 100)",
         "elapsed_time_s": "Time (s)",
         **REQUEST_METRICS,
-        "kv_cache_mb_mean": "KV cache mean (MB)",
-        "kv_cache_mb_max": "KV cache max (MB)",
-        "answer_length_mean": "Answer length mean (tokens)",
-        "answer_length_max": "Answer length max (tokens)",
     }
+    for stat in STATS:
+        labels[f"kv_cache_mb_{stat}"] = f"KV cache {stat} (MB)"
+        labels[f"running_requests_{stat}"] = f"Running requests {stat}"
+        labels[f"answer_length_{stat}"] = f"Answer length {stat} (tokens)"
     devices = {
         device
         for row in rows
@@ -177,7 +210,7 @@ def metric_labels(rows: list[dict]) -> dict:
     }
     for device in sorted(devices):
         for key, label in GPU_METRICS.items():
-            for stat in ("mean", "max"):
+            for stat in STATS:
                 labels[f"gpu_{device}_{key}_{stat}"] = f"GPU {device} {label} {stat}"
     return labels
 
@@ -227,6 +260,7 @@ def plot(
     show_plot: bool = True,
     save_plot: str | Path | None = None,
     base_colors: Literal[3, 4] = 3,
+    benches: Sequence[str] = DEFAULT_BENCHES,
 ) -> None:
     import os
 
@@ -235,12 +269,7 @@ def plot(
     import matplotlib.pyplot as plt
     from matplotlib.patches import Patch
 
-    benches = {
-        "aime": "AIME",
-        "gpqa_diamond": "GPQA Diamond",
-        "ifbench": "IFBench",
-        "hle": "HLE",
-    }
+    titles = {bench: BENCH_TITLES[bench] for bench in benches}
     if base_colors not in (3, 4):
         raise ValueError("base_colors must be 3 or 4")
     palette = ("tab:blue", "tab:orange", "tab:green", "tab:purple")[:base_colors]
@@ -249,7 +278,7 @@ def plot(
             row
         )
         for row in rows
-        if row["bench"] in benches
+        if row["bench"] in titles
     }
     if not results:
         return
@@ -273,7 +302,7 @@ def plot(
 
     handles = [Patch(label=model, **style) for model, style in zip(models, styles)]
     legend_height = 0.65 + 0.24 * len(models)
-    height = max(4.7, 0.25 * len(models) * len(benches)) + legend_height
+    height = max(4.7, 0.25 * len(models) * len(titles)) + legend_height
 
     output_dir = Path(save_plot) if save_plot is not None else None
     if output_dir is not None:
@@ -286,7 +315,7 @@ def plot(
         if not measured:
             continue
         fig, axes = plt.subplots(
-            len(benches), 1, figsize=(11, height), facecolor="#fcfcfb", squeeze=False
+            len(titles), 1, figsize=(11, height), facecolor="#fcfcfb", squeeze=False
         )
         fig.subplots_adjust(
             left=0.13,
@@ -296,7 +325,7 @@ def plot(
             hspace=0.35,
         )
 
-        for ax, (bench, title) in zip(axes.flat, benches.items()):
+        for ax, (bench, title) in zip(axes.flat, titles.items()):
             ax.set_facecolor("#fcfcfb")
             ax.spines[["top", "right"]].set_visible(False)
             ax.set_axisbelow(True)
@@ -351,12 +380,16 @@ def bench_summary(
     base_colors: Literal[3, 4] = 3,
     model_name: str | None = None,
     tokenizer: str = "Qwen/Qwen3.5-4B",
+    benches: Sequence[str] = DEFAULT_BENCHES,
 ) -> list[dict]:
+    """benches: which benchmarks to summarize, any of BENCH_TITLES."""
+    if unknown := set(benches) - BENCH_TITLES.keys():
+        raise ValueError(f"Unknown benches {unknown}, choose from {list(BENCH_TITLES)}")
     log_dir = Path(log_dir)
     files = [
         path
         for path in sorted(log_dir.glob("*/*.jsonl"))
-        if path.parent.name != "squad"
+        if path.parent.name in benches
         and (
             model_name is None
             or path.stem == model_name
@@ -364,7 +397,7 @@ def bench_summary(
         )
     ]
     if not files:
-        raise FileNotFoundError(f"No JSONL files found at {log_dir}/*/*.jsonl")
+        raise FileNotFoundError(f"No JSONL files for {benches} in {log_dir}")
 
     rows = [parse(path, ifbench_repo, ifbench_mode, tokenizer) for path in files]
     rows.sort(
@@ -377,7 +410,7 @@ def bench_summary(
         print_table(rows)
         print_correlation_table(rows)
     if show_plot or save_plot is not None:
-        plot(rows, show_plot=show_plot, save_plot=save_plot, base_colors=base_colors)
+        plot(rows, show_plot=show_plot, save_plot=save_plot, base_colors=base_colors, benches=benches)
     return rows
 
 

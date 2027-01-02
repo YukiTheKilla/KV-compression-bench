@@ -3,7 +3,6 @@
 import csv
 import json
 import random
-import re
 import sys
 import time
 from collections.abc import Callable
@@ -12,8 +11,8 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
-ANSWER_RE = re.compile(r"(?i)answer\s*:\s*\$?\(?([A-D])\b")
+from .answer import extract_letter, final_answer
+
 LETTERS = "ABCD"
 
 PROMPT = (
@@ -28,7 +27,7 @@ def _generate(generate_fn: Callable[..., str], prompt: str, retries: int = 3) ->
     for attempt in range(retries):
         try:
             answer = generate_fn(prompt=prompt) or ""
-            return THINK_RE.sub("", answer).strip()
+            return answer.strip()
         except Exception as e:  # noqa: BLE001
             print(
                 f"[WARN] | attempt {attempt + 1}/{retries} failed: {e}", file=sys.stderr
@@ -58,11 +57,6 @@ def _build_prompt(row: dict, rng: random.Random) -> tuple[str, str]:
     shuffled = dict(zip(LETTERS, (choices[i].strip() for i in order)))
     prompt = PROMPT.format(question=row["Question"].strip(), **shuffled)
     return prompt, LETTERS[order.index(0)]
-
-
-def _extract_answer(response: str) -> str | None:
-    matches = ANSWER_RE.findall(response.replace("*", ""))
-    return matches[-1].upper() if matches else None
 
 
 def run_gpqa_diamond(
@@ -98,7 +92,7 @@ def run_gpqa_diamond(
         for future in as_completed(futures):
             i, response = futures[future], future.result()
             prompt, target = tasks[i]
-            predicted = _extract_answer(response)
+            predicted = extract_letter(final_answer(response))
             correct += predicted == target
             record = {
                 "id": i,

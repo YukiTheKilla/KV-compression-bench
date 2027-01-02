@@ -1,13 +1,22 @@
 """Запуск моделей на бенчмарках: HLE, GPQA Diamond, Aime, IFBench."""
 
-from functools import partial
-
-import bench
 import subprocess
 import time
+from functools import partial
+from urllib.request import urlopen
+
+import bench
 import yaml
 from tqdm import tqdm
-from urllib.request import urlopen
+
+RUNNERS = {
+    "ifbench": bench.run_ifbench,
+    "gpqa_diamond": bench.run_gpqa_diamond,
+    "aime": bench.run_aime,
+    "hle": bench.run_hle,
+}
+# Which benchmarks to run and summarize: any keys of RUNNERS.
+BENCHES = ("ifbench", "gpqa_diamond")
 
 def run_benchmarks(model_log_name: str, configuration_name: str, summary: bool=False, test_launch: bool=False) -> None:
     generate = partial(
@@ -15,23 +24,15 @@ def run_benchmarks(model_log_name: str, configuration_name: str, summary: bool=F
         base_url="http://127.0.0.1:8000/v1",
         model_name=model_name,
         max_new_tokens=24576,
-        reasoning_budget_tokens=22528,
         do_sample=True,
         temperature=1,
         top_p=0.95,
     )
         
-    runs = (
-        (bench.run_ifbench, f"log/benchmark/ifbench/{model_log_name}_{configuration_name}.jsonl"),
-        (bench.run_gpqa_diamond, f"log/benchmark/gpqa_diamond/{model_log_name}_{configuration_name}.jsonl"),
-        #(bench.run_aime, f"log/benchmark/aime/{model_log_name}_{configuration_name}.jsonl"),
-        #(bench.run_hle, f"log/benchmark/hle/{model_log_name}_{configuration_name}.jsonl"),
-    )
-    if test_launch:
-        runs = ((bench.run_ifbench, f"log/benchmark/ifbench/{model_log_name}_{configuration_name}.jsonl"),)
-
-    for run, path in runs:
-        metrics = bench.RunMetrics(kv_cache_total_mb=4 * 1024)
+    for name in ("ifbench",) if test_launch else BENCHES:
+        run = RUNNERS[name]
+        path = f"log/benchmark/{name}/{model_log_name}_{configuration_name}.jsonl"
+        metrics = bench.RunMetrics(kv_cache_total_mb=6 * 1024)
         try:
             score, elapsed = run(
                 partial(generate, metrics=metrics), responses_path=path, limit=60, batch=60
@@ -42,16 +43,16 @@ def run_benchmarks(model_log_name: str, configuration_name: str, summary: bool=F
         print(f"[INFO] | {model_log_name} | {score:.1f} | {elapsed:.0f} sec")
     if summary:
         bench.bench_summary(
-            log_dir="log/benchmark", save_plot=f"figures/benchmark/{model_log_name}", model_name=model_log_name
+            log_dir="log/benchmark", save_plot=f"figures/benchmark/{model_log_name}", model_name=model_log_name, benches=BENCHES
         )
         
     return 0
 
 def compose_up():
-    subprocess.run("sudo docker compose -f docker/compose.yaml --progress quiet up -d --remove-orphans".split(), check=True)
+    subprocess.run(["sudo", "docker", "compose", "-f", "docker/compose.yaml", "--progress", "quiet", "up", "-d", "--remove-orphans"], check=True)
 
 def compose_stop():
-    subprocess.run("sudo docker compose -f docker/compose.yaml --progress quiet stop".split(), check=True)
+    subprocess.run(["sudo", "docker", "compose", "-f", "docker/compose.yaml", "--progress", "quiet", "stop"], check=True)
 
 def set_flags(backend, dtype, path="docker/compose.yaml"):
     with open(path) as f:
@@ -74,12 +75,21 @@ def wait_vllm(url="http://127.0.0.1:8000/health", timeout=600):
             time.sleep(5)
     raise TimeoutError("vLLM is not ready")
 
+def warm_up(model_name: str) -> None:
+    """Throwaway request: the first one after a vLLM start is slow and would distort TTFT/prefill."""
+    bench.opeanai_model_generate_single_answer(
+        base_url="http://127.0.0.1:8000/v1",
+        model_name=model_name,
+        prompt="The quick brown fox jumps over the lazy dog. " * 15,  # ~150 tokens, like real prompts
+        max_new_tokens=16,
+    )
+
 if __name__ == "__main__":
     model_name = "Qwen/Qwen3.5-4B"
     model_log_name = model_name.rsplit("/", 1)[-1]
     
     config_table = (
-        ("TA", "TRITON_ATTN", "bfloat16"),
+        #("TA", "TRITON_ATTN", "bfloat16"),
         
         ("TA_fp8", "TRITON_ATTN", "fp8"),
         ("TA_fp8_pth", "TRITON_ATTN", "fp8_per_token_head"),
@@ -97,11 +107,12 @@ if __name__ == "__main__":
         bar.set_description(f"[INFO] | {configuration_name}")
         set_flags(attn_backend, kv_cache_type)
         compose_up()
-        wait_vllm()        
+        wait_vllm()
+        warm_up(model_name)
         bar.refresh()
         run_benchmarks(model_log_name, configuration_name, test_launch=False)
         compose_stop()
     
     bench.bench_summary(
-       log_dir="log/benchmark", save_plot=f"figures/benchmark/{model_log_name}", model_name=model_log_name, tokenizer=model_name
+       log_dir="log/benchmark", save_plot=f"figures/benchmark/{model_log_name}", model_name=model_log_name, tokenizer=model_name, benches=BENCHES
     )

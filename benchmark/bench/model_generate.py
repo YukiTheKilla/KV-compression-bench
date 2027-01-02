@@ -2,7 +2,7 @@
 
 from time import perf_counter
 
-from openai import OpenAI, omit
+from openai import OpenAI, Timeout, omit
 
 if __package__:
     from .metrics import RequestTiming, RunMetrics
@@ -21,20 +21,29 @@ else:  # Direct execution of this module.
 # -c for llama.cpp = workers * max_context_window = 1 * 5120 = 5120
 # strata context is for each worker only => 5120 = 5k
 
+# Max silence between chunks. A request waiting in the vLLM queue is silent too,
+# so this must be longer than the longest possible queue wait.
+READ_TIMEOUT_S = 2 * 60 * 60
+
 
 def opeanai_model_generate_single_answer(
     model_name: str = "Qwen/Qwen3.5-0.8B",
     base_url: str = "http://127.0.0.1:8000/v1",
     prompt: str = "London is the capital of ",
     max_new_tokens: int = 4096,
-    reasoning_budget_tokens: int | None = 3072,
     do_sample: bool = True,
     temperature: float = 1,
     top_p: float = 0.95,
     top_k: int = 20,
     metrics: RunMetrics | None = None,
 ):
-    with OpenAI(base_url=base_url, api_key="none") as client:
+    # max_retries=0: SDK retries are invisible to the metrics; callers retry themselves.
+    with OpenAI(
+        base_url=base_url,
+        api_key="none",
+        timeout=Timeout(READ_TIMEOUT_S, connect=5),
+        max_retries=0,
+    ) as client:
         params = {
             "model": model_name,
             "messages": [{"role": "user", "content": prompt}],
@@ -64,13 +73,19 @@ def opeanai_model_generate_single_answer(
                             or getattr(delta, "reasoning_content", None)
                             or getattr(delta, "reasoning", None)
                         ):
-                            timing.last = perf_counter()
+                            now = perf_counter()
                             if timing.first is None:
-                                timing.first = timing.last
+                                timing.first = now
+                            else:
+                                timing.gaps.append(now - timing.last)
+                            timing.last = now
                         if delta.content:
                             content.append(delta.content)
             success = True
             return "".join(content)
+        except Exception as exc:
+            timing.error = f"{type(exc).__name__}: {exc}"
+            raise
         finally:
             timing.end = perf_counter()
             metrics.record(timing, success)

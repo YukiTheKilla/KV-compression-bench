@@ -2,7 +2,6 @@
 
 import dataclasses
 import json
-import re
 import sys
 import time
 from collections.abc import Callable
@@ -11,14 +10,14 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
+from .answer import final_answer
 
 
 def _generate(generate_fn: Callable[..., str], prompt: str, retries: int = 3) -> str:
     for attempt in range(retries):
         try:
             answer = generate_fn(prompt=prompt) or ""
-            return THINK_RE.sub("", answer).strip()
+            return answer.strip()
         except Exception as e:  # noqa: BLE001
             print(
                 f"[WARN] | attempt {attempt + 1}/{retries} failed: {e}", file=sys.stderr
@@ -76,7 +75,7 @@ def run_ifbench(
         }
         for future in as_completed(futures):
             prompt, response = futures[future], future.result()
-            responses[prompt] = response
+            responses[prompt] = final_answer(response)
             f.write(
                 json.dumps({"prompt": prompt, "response": response}, ensure_ascii=False)
                 + "\n"
@@ -89,7 +88,10 @@ def run_ifbench(
         if strict
         else evaluation_lib.test_instruction_following_loose
     )
-    passed = sum(check(x, responses).follow_all_instructions for x in inputs)
+    passed = sum(
+        bool(responses[x.prompt]) and check(x, responses).follow_all_instructions
+        for x in inputs
+    )
 
     score = 100 * passed / len(inputs)
     elapsed = time.perf_counter() - start

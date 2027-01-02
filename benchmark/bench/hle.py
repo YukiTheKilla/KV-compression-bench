@@ -12,7 +12,8 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
+from .answer import final_answer
+
 VERDICT_RE = re.compile(r"(?i)correct\s*:\s*(yes|no)\b")
 
 PROMPT = (
@@ -42,7 +43,7 @@ def _generate(generate_fn: Callable[..., str], prompt: str, retries: int = 3) ->
     for attempt in range(retries):
         try:
             answer = generate_fn(prompt=prompt) or ""
-            return THINK_RE.sub("", answer).strip()
+            return answer.strip()
         except Exception as e:  # noqa: BLE001
             print(
                 f"[WARN] | attempt {attempt + 1}/{retries} failed: {e}", file=sys.stderr
@@ -67,15 +68,16 @@ def _solve(
     generate_fn: Callable[..., str], judge_fn: Callable[..., str], row: dict
 ) -> dict:
     response = _generate(generate_fn, PROMPT.format(question=row["question"]))
+    answer = final_answer(response)
     judgement = ""
-    if response:  # пустой ответ неверен без вызова судьи
+    if answer:  # пустой ответ неверен без вызова судьи
         judgement = _generate(
             judge_fn,
             JUDGE_PROMPT.format(
-                question=row["question"], response=response, answer=row["answer"]
+                question=row["question"], response=answer, answer=row["answer"]
             ),
         )
-    verdicts = VERDICT_RE.findall(judgement.replace("*", ""))
+    verdicts = VERDICT_RE.findall(final_answer(judgement).replace("*", ""))
     return {
         "id": row["id"],
         "answer_type": row["answer_type"],

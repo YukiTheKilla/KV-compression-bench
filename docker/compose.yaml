@@ -23,10 +23,10 @@ services:
     command:
     - --host=0.0.0.0
     - --port=8000
-    - --gpu-memory-utilization=0.85
-    - --kv-cache-memory-bytes=4294967296
+    - --gpu-memory-utilization=0.96
+    - --kv-cache-memory-bytes=6442450944
     - --attention-backend=TRITON_ATTN
-    - --kv-cache-dtype=bfloat16
+    - --kv-cache-dtype=fp8
     ports:
     - 127.0.0.1:8000:8000
     deploy:
